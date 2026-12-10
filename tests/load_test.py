@@ -266,11 +266,9 @@ async def main():
         print("2/3 scalability...")
         report += ["## 2. Scalability: WebSocket clients all sending at once\n",
                    "| Clients | ack round trip avg (ms) | p95 (ms) | max (ms) | throughput (msg/s) |", "|---|---|---|---|---|"]
-        scale = []
-        for c in (1, 10, 50, 100):
+        for c in CLIENT_LEVELS:
             lat, rate = await scalability(args.host, tokens, c, args.msgs)
             s = stats(lat)
-            scale.append((c, s["avg"]))
             report.append(f"| {c} | {s['avg']:.1f} | {s['p95']:.1f} | {s['max']:.1f} | {rate:.0f} |")
             print(f"   {c} clients: avg {s['avg']:.1f} ms")
         report.append("")
@@ -292,20 +290,35 @@ async def main():
         f.write(text + "\n")
     print(f"Saved {args.out}")
 
+    save_summary_chart(ws["avg"], ht["avg"], groups)
+
+
+def save_summary_chart(ws_avg, http_avg, groups):
+    """docs/results_chart.png: latency per protocol and group latency. Scalability has its own chart
+    (docs/results_scalability.png, from --only scale), so it is not repeated here."""
     try:                                         # optional chart for the PDF (pip install matplotlib)
         import matplotlib
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        fig, ax = plt.subplots(1, 3, figsize=(12, 3.5))
-        ax[0].bar(["WebSocket", "HTTP"], [ws["avg"], ht["avg"]]); ax[0].set_title("Latency (ms)")
-        ax[1].plot(*zip(*scale), marker="o"); ax[1].set_title("Avg ack time vs clients"); ax[1].set_xlabel("clients")
-        ax[2].bar([str(g[0]) for g in groups], [g[1] for g in groups]); ax[2].set_title("Group latency (ms)")
-        ax[2].set_xlabel("members")
-        fig.tight_layout()
-        fig.savefig("docs/results_chart.png", dpi=150)
-        print("Saved docs/results_chart.png")
     except ImportError:
         print("matplotlib not installed: skipping chart")
+        return
+    fig, ax = plt.subplots(1, 2, figsize=(8, 2.6))
+    panels = [(ax[0], ["WebSocket", "HTTP polling"], [ws_avg, http_avg], "Average latency per protocol", None),
+              (ax[1], [str(size) for size, _ in groups], [avg for _, avg in groups],
+               "Group chat: average latency per member", "members in the group")]
+    for a, labels, values, title, xlabel in panels:
+        bars = a.bar(labels, values, width=0.5, color="#257de0")
+        a.bar_label(bars, fmt="%.1f ms", fontsize=9)          # value on each bar
+        a.set_title(title, fontsize=10); a.set_ylabel("ms")
+        if xlabel:
+            a.set_xlabel(xlabel)
+        a.margins(y=0.15); a.grid(axis="y", color="#e7e7e7"); a.set_axisbelow(True)
+        for side in ("top", "right"):
+            a.spines[side].set_visible(False)
+    fig.tight_layout()
+    fig.savefig("docs/results_chart.png", dpi=200)
+    print("Saved docs/results_chart.png")
 
 
 if __name__ == "__main__":      # guard: pytest also imports files ending in _test.py
