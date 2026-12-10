@@ -1,11 +1,11 @@
 # CSEN 503 Messenger: design report
 
-Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-3819, Mahmoud Zaki: 61-35212 | Demo: 
+Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-3819, Mahmoud Zaki: 61-35212 | Demo: 17-12-2026
 
 ## 1. Architecture
 - One laptop runs a FastAPI server (Python) and SQLite database. Phones open one HTML page in their browser, so no app is installed.
 - Two protocols carry the same JSON chat messages: **WebSocket** (`/ws`) and **HTTP polling** (`/api/send`, `/api/poll`). Both write to the same database, so users on different protocols can chat.
-- ![diagram](architecture_diagram.png)
+![diagram](architecture_diagram.png)
 ## 2. Design decisions per layer
 **Link / Network**
 - All devices join the same Wi-Fi LAN and talk to the laptop's private IPv4 address (e.g. 192.168.x.x).
@@ -41,16 +41,16 @@ Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-381
 - **Metrics dashboard:** `/dashboard` shows active connections, total messages, messages per second and per-protocol counts, updated every second.
 
 ## 4. Performance results
-Test method: `tests/load_test.py`, run on <laptop / Wi-Fi>. Sender and receiver run on the same machine so one clock measures "send until the recipient has the message".
+Test method: `tests/load_test.py`, run on the laptop against its own address. Sender and receiver run on the same machine so one clock measures "send until the recipient has the message".
 
-**4.1 Latency, WebSocket vs HTTP polling (<100> messages each)**
+**4.1 Latency, WebSocket vs HTTP polling (100 messages each)**
 
 | Protocol | avg (ms) | median (ms) | p95 (ms) | max (ms) |
 |---|---|---|---|---|
 | WebSocket | 111.8 | 14.1 | 894.2 | 2122.1 |
 | HTTP polling (1 s) | 631.8 | 542.4 | 1015.4 | 8180.5 |
 
-- HTTP polling is slower because the phone waits up to 1 second for the next poll; WebSocket delivers immediately
+- HTTP polling is slower because the phone waits up to 1 second for the next poll; WebSocket delivers immediately.
 
 **4.2 Scalability (WebSocket, ack round trip)**
 
@@ -61,7 +61,7 @@ Test method: `tests/load_test.py`, run on <laptop / Wi-Fi>. Sender and receiver 
 | 50 | 939.3 | 2830.7 | 4868.2 | 50 |
 | 100 | 916.6 | 1253.3 | 1463.7 | 100 |
 
-- Latency is directly proportional to number of clients
+- Latency stays low up to 10 clients, then jumps at 50 clients and fluctuates after that.
 
 **4.3 Group chat (extra feature)**
 
@@ -72,7 +72,7 @@ Test method: `tests/load_test.py`, run on <laptop / Wi-Fi>. Sender and receiver 
 | 10 | 12.3 | 12.8 | 15.7 |
 
 - Group size only causes a small difference.
-- ![results chart](results_chart.png)
+![results chart](results_chart.png)
 
 ## 5. Limitations
 - No encryption (plain HTTP and WS); fine for a LAN demo, but a real system needs HTTPS and WSS.
