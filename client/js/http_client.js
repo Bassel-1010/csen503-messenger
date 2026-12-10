@@ -32,6 +32,7 @@ const HTTPClient = (() => {
     await flush();
     try {
       const res = await fetch("/api/poll?since=" + lastSeenId, {headers: headers()});
+      if (res.status === 401) { Auth.logout(); location.reload(); return; };
       if (!res.ok) throw new Error();
       for (const m of (await res.json()).messages) {
         lastSeenId = Math.max(lastSeenId, m.server_id);
