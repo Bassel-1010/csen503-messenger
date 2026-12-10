@@ -12,7 +12,7 @@ import bcrypt
 from fastapi import APIRouter, Header, HTTPException
 from pydantic import BaseModel
 
-import db
+from server import db
 
 router = APIRouter()
 
