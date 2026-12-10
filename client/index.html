@@ -54,7 +54,7 @@ localStorage.removeItem("last_seen_id");
 <script>
 const $ = id => document.getElementById(id);
 const chats = new Map();   // key ("u:bob" or "g:3") -> {name, to, isGroup, messages[]}
-let me, current;
+let me, current, token;
 // The chosen protocol is kept per tab. Switching reloads the page, which closes the old connection.
 const useHttp = sessionStorage.getItem("protocol") === "http";
 const transport = useHttp ? HTTPClient : WSClient;
@@ -111,6 +111,7 @@ async function api(path, options) {
 
 async function start(session) {
   me = session.username;
+  token = session.token;
   $("login").hidden = true;
   $("app").hidden = false;
   transport.connect(session.token, {onMessage, onStatus: s => $("dot").className = s, onError: alert});
@@ -121,7 +122,7 @@ async function start(session) {
 }
 
 async function loadGroups() {
-  try { (await api("/groups", {headers: Auth.authHeaders()})).forEach(g => chat(g.id, true, g.name)); } catch {}
+  try { (await api("/groups", {headers: {Authorization: "Bearer " + token}})).forEach(g => chat(g.id, true, g.name)); } catch {}
   render();
 }
 
@@ -152,7 +153,7 @@ $("group").onclick = async () => {
   if (!name) return;
   const members = (prompt("Usernames to add, separated by commas") || "").split(",").map(x => x.trim()).filter(Boolean);
   try {
-    const g = await api("/groups", {method: "POST", headers: {...Auth.authHeaders(), "Content-Type": "application/json"},
+    const g = await api("/groups", {method: "POST", headers: {Authorization: "Bearer " + token, "Content-Type": "application/json"},
                                     body: JSON.stringify({name, members})});
     chat(g.id, true, g.name);
     current = "g:" + g.id;
