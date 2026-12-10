@@ -5,7 +5,7 @@ Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-381
 ## 1. Architecture
 - One laptop runs a FastAPI server (Python) and SQLite database. Phones open one HTML page in their browser, so no app is installed.
 - Two protocols carry the same JSON chat messages: **WebSocket** (`/ws`) and **HTTP polling** (`/api/send`, `/api/poll`). Both write to the same database, so users on different protocols can chat.
-
+- ![diagram](architecture_diagram.png)
 ## 2. Design decisions per layer
 **Link / Network**
 - All devices join the same Wi-Fi LAN and talk to the laptop's private IPv4 address (e.g. 192.168.x.x).
