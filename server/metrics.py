@@ -21,6 +21,8 @@ _stats = {
 }
 _http_last_poll = {}      # username -> time of last poll
 _recent = deque()         # arrival time of each message in the last _RATE_WINDOW seconds, oldest first
+_LATENCY_SAMPLES = 100    # average latency over the last 100 messages of each protocol
+_latency_ms = {"ws": deque(maxlen=_LATENCY_SAMPLES), "http": deque(maxlen=_LATENCY_SAMPLES)}
 
 
 def _drop_old(now):
@@ -69,6 +71,16 @@ def connection_closed(protocol):
     pass                  # WebSocket active count comes from connections.count(), so nothing to do
 
 
+def record_latency(protocol, seconds):
+    """Server latency of one chat message: from receiving it to having saved it, acked it and
+    pushed it to the online recipients. A full deque drops its oldest sample automatically."""
+    _latency_ms[protocol].append(seconds * 1000)
+
+
+def _avg(values):
+    return round(sum(values) / len(values), 2) if values else 0
+
+
 def message_processed(protocol, num_bytes):
     _stats[protocol]["messages"] += 1
     _stats[protocol]["bytes"] += num_bytes
@@ -100,9 +112,10 @@ async def metrics():
         "uptime_s": round(uptime, 1),
         "bytes_received": _stats["ws"]["bytes"] + _stats["http"]["bytes"],
         "bytes_sent": _stats["ws"]["bytes_sent"] + _stats["http"]["bytes_sent"],
+        "avg_latency_ms": _avg([*_latency_ms["ws"], *_latency_ms["http"]]),
         "per_protocol": {
             p: {"active": ws_active if p == "ws" else http_active, "messages": s["messages"],
-                "bytes": s["bytes"], "bytes_sent": s["bytes_sent"]}
+                "bytes": s["bytes"], "bytes_sent": s["bytes_sent"], "avg_latency_ms": _avg(_latency_ms[p])}
             for p, s in _stats.items()
         },
     }
@@ -130,10 +143,12 @@ async function tick() {
     const m = await (await fetch("/metrics")).json();
     topEl.innerHTML = card("Active connections", m.active_connections) + card("Total messages", m.total_messages)
       + card("Messages / second", m.messages_per_second) + card("Uptime (s)", m.uptime_s)
-      + card("Bytes received", m.bytes_received) + card("Bytes sent", m.bytes_sent);
+      + card("Bytes received", m.bytes_received) + card("Bytes sent", m.bytes_sent)
+      + card("Avg latency (ms)", m.avg_latency_ms);
     protoEl.innerHTML = Object.entries(m.per_protocol).map(([p, s]) =>
       card(p === "ws" ? "WebSocket" : "HTTP polling",
-           s.active + " active · " + s.messages + " msgs · " + s.bytes + " B in · " + s.bytes_sent + " B out")).join("");
+           s.active + " active · " + s.messages + " msgs · " + s.bytes + " B in · " + s.bytes_sent + " B out · "
+           + s.avg_latency_ms + " ms")).join("");
   } catch (e) {}
 }
 tick(); setInterval(tick, 1000);
