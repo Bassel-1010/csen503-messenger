@@ -21,7 +21,9 @@ Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-381
 - A closed socket never crashes the server: `try/except WebSocketDisconnect` plus `finally` removes the user, and a reconnect is not removed by its old socket's cleanup.
 
 **Application**
-- Messages are JSON (encapsulation). Fields below:
+- Messages are JSON (encapsulation), so quotes, braces, Arabic and line breaks are escaped automatically and each message is exactly one JSON object.
+
+*Protocol 1: WebSocket* (`/ws?token=...`): one connection stays open and the **server pushes** each message immediately.
 
 | type | direction | main fields | purpose |
 |---|---|---|---|
@@ -31,8 +33,18 @@ Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-381
 | sync | client to server | last_seen_id | ask for missed messages |
 | history | server to client | messages | reply to sync |
 
-- WebSocket: one connection stays open and the **server pushes** messages immediately.
-- HTTP polling: the phone sends a new request every second (`GET /api/poll?since=N`) and **pulls** new messages; sending uses `POST /api/send`.
+*Protocol 2: HTTP polling* (`/api/...`): no open connection; the **phone pulls** with a new request every second. Every request carries the header `Authorization: Bearer <token>`.
+
+| request | sent by phone | reply (200) | meaning |
+|---|---|---|---|
+| `POST /api/send` | JSON body: client_msg_id, to, is_group, text | `ack`: client_msg_id, server_id, ts | store one message (same ack as WebSocket) |
+| `GET /api/poll?since=N` | N = highest server_id the phone already has | `history`: list of `message` objects | every message I sent or received with id > N, oldest first |
+
+- Error replies: `401` bad or missing token (phone returns to login), `403` not a member of that group, `404` no such user, `422` malformed request.
+- Rules on the phone (`http_client.js`):
+    - Sending: messages wait in a `pending` list and are sent one at a time, in order; one leaves the list only on `200`. On a network error it stays and is retried before the next poll, so nothing is lost.
+    - Polling: the next poll starts 1 s after the previous one *finishes*, so requests never overlap.
+    - `since` moves to the largest server_id received, so a message is never fetched twice; after being offline, the next poll simply returns everything missed.
 - Each chat keeps its own message log in the page, so logs of different users and groups never mix.
 
 ## 3. Extra features
