@@ -1,5 +1,6 @@
 # server/metrics.py - counters, GET /metrics and GET /dashboard (Person D)
 import time
+from collections import deque
 
 from fastapi import APIRouter
 from fastapi.responses import HTMLResponse
@@ -10,6 +11,7 @@ router = APIRouter()
 
 _start = time.time()
 _HTTP_ACTIVE_WINDOW = 5   # an HTTP user counts as "connected" if they polled in the last 5 s
+_RATE_WINDOW = 10         # messages/second is measured over the last 10 s, so it reacts to bursts
 
 # One bucket per protocol. HTTP has no open connection, so "active" is derived from recent polls.
 _stats = {
@@ -17,6 +19,13 @@ _stats = {
     "http": {"opened": 0, "messages": 0, "bytes": 0},
 }
 _http_last_poll = {}      # username -> time of last poll
+_recent = deque()         # arrival time of each message in the last _RATE_WINDOW seconds, oldest first
+
+
+def _drop_old(now):
+    """Remove timestamps older than the window from the left (oldest) end."""
+    while _recent and now - _recent[0] > _RATE_WINDOW:
+        _recent.popleft()
 
 
 def connection_opened(protocol):
@@ -30,6 +39,9 @@ def connection_closed(protocol):
 def message_processed(protocol, num_bytes):
     _stats[protocol]["messages"] += 1
     _stats[protocol]["bytes"] += num_bytes
+    now = time.time()
+    _recent.append(now)
+    _drop_old(now)
 
 
 def http_poll_seen(user):
@@ -37,17 +49,21 @@ def http_poll_seen(user):
     _http_last_poll[user] = time.time()
 
 
+# async so it runs on the same event loop as the WebSocket/HTTP handlers that update the counters:
+# no two threads ever touch _recent at the same time.
 @router.get("/metrics")
-def metrics():
+async def metrics():
     now = time.time()
     uptime = max(now - _start, 1e-9)
+    _drop_old(now)
+    window = min(_RATE_WINDOW, uptime)   # right after start-up the window is shorter than 10 s
     http_active = sum(1 for t in _http_last_poll.values() if now - t <= _HTTP_ACTIVE_WINDOW)
     ws_active = connections.count()
     total = _stats["ws"]["messages"] + _stats["http"]["messages"]
     return {
         "active_connections": ws_active + http_active,
         "total_messages": total,
-        "messages_per_second": round(total / uptime, 3),
+        "messages_per_second": round(len(_recent) / window, 2),   # live: last 10 s only
         "uptime_s": round(uptime, 1),
         "bytes_received": _stats["ws"]["bytes"] + _stats["http"]["bytes"],
         "per_protocol": {
