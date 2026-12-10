@@ -1,4 +1,5 @@
 # server/metrics.py - counters, GET /metrics and GET /dashboard (Person D)
+import threading
 import time
 from collections import deque
 
@@ -16,10 +17,11 @@ _RATE_WINDOW = 10         # messages/second is measured over the last 10 s, so i
 # One bucket per protocol. HTTP has no open connection, so "active" is derived from recent polls.
 # "bytes" = size of chat messages received; "bytes_sent" = everything the server sent on that protocol.
 _stats = {
-    "ws":   {"opened": 0, "messages": 0, "bytes": 0, "bytes_sent": 0},
-    "http": {"opened": 0, "messages": 0, "bytes": 0, "bytes_sent": 0},
+    "ws":   {"opened": 0, "closed": 0, "messages": 0, "bytes": 0, "bytes_sent": 0},
+    "http": {"opened": 0, "closed": 0, "messages": 0, "bytes": 0, "bytes_sent": 0},
 }
-_http_last_poll = {}      # username -> time of last poll
+_http_last_poll = {}      # username -> time of last poll (only users counted as connected)
+_http_lock = threading.Lock()   # /api/poll runs in a worker thread, /metrics on the event loop
 _recent = deque()         # arrival time of each message in the last _RATE_WINDOW seconds, oldest first
 _LATENCY_SAMPLES = 100    # average latency over the last 100 messages of each protocol
 _latency_ms = {"ws": deque(maxlen=_LATENCY_SAMPLES), "http": deque(maxlen=_LATENCY_SAMPLES)}
@@ -68,7 +70,16 @@ def connection_opened(protocol):
 
 
 def connection_closed(protocol):
-    pass                  # WebSocket active count comes from connections.count(), so nothing to do
+    _stats[protocol]["closed"] += 1
+
+
+def _http_sweep(now):
+    """HTTP has no socket to close: a user who has not polled for _HTTP_ACTIVE_WINDOW seconds
+    counts as disconnected. Call with _http_lock held."""
+    for user, last in list(_http_last_poll.items()):
+        if now - last > _HTTP_ACTIVE_WINDOW:
+            del _http_last_poll[user]
+            connection_closed("http")
 
 
 def record_latency(protocol, seconds):
@@ -91,7 +102,12 @@ def message_processed(protocol, num_bytes):
 
 def http_poll_seen(user):
     """Called on every poll so we know which HTTP users are active."""
-    _http_last_poll[user] = time.time()
+    now = time.time()
+    with _http_lock:
+        _http_sweep(now)                   # first close users who timed out (maybe this one)
+        if user not in _http_last_poll:    # first poll, or back after a timeout: a new connection
+            connection_opened("http")
+        _http_last_poll[user] = now
 
 
 # async so it runs on the same event loop as the WebSocket/HTTP handlers that update the counters:
@@ -102,7 +118,9 @@ async def metrics():
     uptime = max(now - _start, 1e-9)
     _drop_old(now)
     window = min(_RATE_WINDOW, uptime)   # right after start-up the window is shorter than 10 s
-    http_active = sum(1 for t in _http_last_poll.values() if now - t <= _HTTP_ACTIVE_WINDOW)
+    with _http_lock:
+        _http_sweep(now)
+        http_active = len(_http_last_poll)   # after the sweep, everyone left polled recently
     ws_active = connections.count()
     total = _stats["ws"]["messages"] + _stats["http"]["messages"]
     return {
@@ -113,8 +131,10 @@ async def metrics():
         "bytes_received": _stats["ws"]["bytes"] + _stats["http"]["bytes"],
         "bytes_sent": _stats["ws"]["bytes_sent"] + _stats["http"]["bytes_sent"],
         "avg_latency_ms": _avg([*_latency_ms["ws"], *_latency_ms["http"]]),
+        "connections_closed": _stats["ws"]["closed"] + _stats["http"]["closed"],
         "per_protocol": {
-            p: {"active": ws_active if p == "ws" else http_active, "messages": s["messages"],
+            p: {"active": ws_active if p == "ws" else http_active, "opened": s["opened"],
+                "closed": s["closed"], "messages": s["messages"],
                 "bytes": s["bytes"], "bytes_sent": s["bytes_sent"], "avg_latency_ms": _avg(_latency_ms[p])}
             for p, s in _stats.items()
         },
@@ -144,10 +164,10 @@ async function tick() {
     topEl.innerHTML = card("Active connections", m.active_connections) + card("Total messages", m.total_messages)
       + card("Messages / second", m.messages_per_second) + card("Uptime (s)", m.uptime_s)
       + card("Bytes received", m.bytes_received) + card("Bytes sent", m.bytes_sent)
-      + card("Avg latency (ms)", m.avg_latency_ms);
+      + card("Avg latency (ms)", m.avg_latency_ms) + card("Connections closed", m.connections_closed);
     protoEl.innerHTML = Object.entries(m.per_protocol).map(([p, s]) =>
       card(p === "ws" ? "WebSocket" : "HTTP polling",
-           s.active + " active · " + s.messages + " msgs · " + s.bytes + " B in · " + s.bytes_sent + " B out · "
+           s.active + " active · " + s.opened + " opened · " + s.closed + " closed · " + s.messages + " msgs · " + s.bytes + " B in · " + s.bytes_sent + " B out · "
            + s.avg_latency_ms + " ms")).join("");
   } catch (e) {}
 }
