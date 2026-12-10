@@ -72,10 +72,11 @@ tests/
   test_db.py, test_ws.py, test_http.py, test_encapsulation.py   unit tests (run: python -m pytest)
   load_test.py             performance tests (run: python tests/load_test.py localhost:8000)
 docs/
-  contract.md, report.md, results_performance.md
+  contract.md, report.md, results_performance.md, results_scalability.md
 ```
 
 ## Tests
 
 - Unit tests: `python -m pytest`
 - Performance: start the server, then `python tests/load_test.py <laptop-ip>:8000`. It writes `docs/results_performance.md` and `docs/results_chart.png`.
+- Scalability only, 3 runs per level: `python tests/load_test.py <laptop-ip>:8000 --only scale --runs 3`. It writes `docs/results_scalability.md` and `docs/results_scalability.png`.
