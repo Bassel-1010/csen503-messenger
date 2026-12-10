@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Messenger</title>
+<style>
+:root{--bg:#eef3f6;--panel:#fff;--ink:#132b3a;--soft:#5d7482;--mine:#0b6e75;--line:#d5e0e6}
+*{box-sizing:border-box}
+body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
+[hidden]{display:none!important}
+input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid var(--line);min-width:0}
+button{background:var(--mine);border-color:var(--mine);color:#fff}
+header,form{display:flex;gap:8px;padding:10px;background:var(--panel);align-items:center}
+header b{flex:1}
+#dot{width:12px;height:12px;border-radius:50%;background:#c0392b}
+#dot.online{background:#27a35a}
+#login{margin:auto;flex-direction:column;align-items:stretch;width:min(320px,92%);border-radius:12px}
+#app{flex:1;display:flex;flex-direction:column;min-height:0}
+nav{display:flex;gap:6px;overflow-x:auto;padding:8px;border-bottom:1px solid var(--line);flex:none}
+nav button{background:var(--panel);color:var(--ink);white-space:nowrap}
+nav button.active{background:var(--ink);color:#fff}
+#log{flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:6px}
+.msg{max-width:80%;align-self:flex-start;background:var(--panel);padding:8px 12px;border-radius:14px;overflow-wrap:anywhere;white-space:pre-wrap}
+.msg.mine{align-self:flex-end;background:var(--mine);color:#fff}
+.msg small{display:block;opacity:.7}
+form input{flex:1}
+p{margin:0;color:var(--soft)}
+</style>
+</head>
+<body>
+<form id="login">
+  <b>Sign in to Messenger</b>
+  <input id="name" placeholder="Username" autocomplete="username" required>
+  <input id="pass" type="password" placeholder="Password (4+ characters)" required minlength="4">
+  <button value="login">Log in</button>
+  <button value="register">Create account</button>
+  <p id="error" role="alert"></p>
+</form>
+
+<div id="app" hidden>
+  <header><span id="dot"></span><b id="title">Pick a chat</b><button id="add">New chat</button><button id="out">Log out</button></header>
+  <nav id="chats"></nav>
+  <div id="log"></div>
+  <form id="composer"><input id="text" placeholder="Message" autocomplete="off"><button>Send</button></form>
+</div>
+
+<script>
+// Messages are not saved on the phone, so ask for the full history on every page load.
+localStorage.removeItem("last_seen_id");
+</script>
+<script src="js/ws_client.js"></script>
+<script>
+const $ = id => document.getElementById(id);
+const chats = new Map();   // key ("u:bob" or "g:3") -> {name, to, isGroup, messages[]}
+let me, current;
+
+function chat(to, isGroup, name) {
+  const key = (isGroup ? "g:" : "u:") + to;
+  if (!chats.has(key)) chats.set(key, {to, isGroup, name: name || (isGroup ? "Group " + to : to), messages: []});
+  else if (name) chats.get(key).name = name;
+  return chats.get(key);
+}
+
+function render() {
+  $("chats").replaceChildren(...[...chats].map(([key, c]) => {
+    const b = document.createElement("button");
+    b.textContent = c.name;
+    b.className = key === current ? "active" : "";
+    b.onclick = () => { current = key; render(); };
+    return b;
+  }));
+  const c = chats.get(current);
+  $("title").textContent = c ? c.name : "Pick a chat";
+  $("log").replaceChildren(...(c ? c.messages : []).map(m => {
+    const div = document.createElement("div");
+    div.className = "msg" + (m.from === me ? " mine" : "");
+    div.textContent = m.text;                 // textContent: user text is never run as HTML
+    if (c.isGroup && m.from !== me) {
+      const who = document.createElement("small");
+      who.textContent = m.from;
+      div.prepend(who);
+    }
+    return div;
+  }));
+  $("log").scrollTop = $("log").scrollHeight;
+}
+
+function onMessage(m) {
+  const c = chat(m.is_group ? m.to : (m.from === me ? m.to : m.from), m.is_group);
+  // After a reconnect, history includes my own messages that are already on screen.
+  const local = m.from === me && c.messages.find(x => !x.server_id && x.text === m.text);
+  if (local) local.server_id = m.server_id;
+  else c.messages.push(m);
+  render();
+}
+
+async function api(path, options) {
+  const res = await fetch(path, options);
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof body.detail === "string" ? body.detail : "Request failed (" + res.status + ")");
+  return body;
+}
+
+async function start(session) {
+  me = session.username;
+  $("login").hidden = true;
+  $("app").hidden = false;
+  WSClient.connect(session.token, {onMessage, onStatus: s => $("dot").className = s});
+  // These two endpoints are Person B's and may not exist yet.
+  const auth = {headers: {Authorization: "Bearer " + session.token}};
+  try { (await api("/users", auth)).forEach(u => { const n = u.username || u; if (n !== me) chat(n, false); }); } catch {}
+  try { (await api("/groups", auth)).forEach(g => chat(g.id, true, g.name)); } catch {}
+  render();
+}
+
+$("login").onsubmit = async e => {
+  e.preventDefault();
+  const body = JSON.stringify({username: $("name").value.trim(), password: $("pass").value});
+  const options = {method: "POST", headers: {"Content-Type": "application/json"}, body};
+  try {
+    if (e.submitter.value === "register") await api("/register", options);
+    const session = await api("/login", options);
+    sessionStorage.setItem("session", JSON.stringify(session));  // one login per tab
+    start(session);
+  } catch (err) { $("error").textContent = err.message; }
+};
+
+$("add").onclick = () => {
+  const v = (prompt("Username, or #number for a group (e.g. #3)") || "").trim();
+  if (!v) return;
+  const isGroup = /^#\d+$/.test(v);
+  const to = isGroup ? Number(v.slice(1)) : v;
+  chat(to, isGroup);
+  current = (isGroup ? "g:" : "u:") + to;
+  render();
+};
+
+$("out").onclick = () => { sessionStorage.clear(); location.reload(); };
+
+$("composer").onsubmit = e => {
+  e.preventDefault();
+  const c = chats.get(current), text = $("text").value.trim();
+  if (!c || !text) return;
+  WSClient.sendChat(c.to, text, c.isGroup);
+  c.messages.push({from: me, text});
+  $("text").value = "";
+  render();
+};
+
+const saved = sessionStorage.getItem("session");
+if (saved) start(JSON.parse(saved));
+</script>
+</body>
+</html>
