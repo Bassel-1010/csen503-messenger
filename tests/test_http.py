@@ -25,8 +25,11 @@ def client():
     return TestClient(app)
 
 
-def make_user(name):
-    """Create a user whose login token is simply its name (skips bcrypt, so tests stay fast)."""
+def make_user(prefix):
+    """Create a user whose login token is simply its name (skips bcrypt, so tests stay fast).
+    The random suffix keeps names unique across tests: the online-users list lives in memory,
+    so a socket left over from a failed test can never receive another test's messages."""
+    name = f"{prefix}_{uuid.uuid4().hex[:6]}"
     db.create_user(name, "x")
     db.save_token(name, name)
     return name
@@ -87,10 +90,10 @@ def test_messages_only_reach_the_recipient(client):
 
 
 def test_bad_or_missing_token_is_rejected(client):
-    make_user("bob")
+    bob = make_user("bob")
     assert client.get("/api/poll", headers=auth("wrong-token")).status_code == 401
     assert client.get("/api/poll").status_code == 401                 # no header at all
-    assert send(client, "wrong-token", "bob", "hi").status_code == 401
+    assert send(client, "wrong-token", bob, "hi").status_code == 401
 
 
 def test_unknown_recipient_and_non_member(client):

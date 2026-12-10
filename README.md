@@ -47,7 +47,7 @@ client/
   dashboard.html  live server metrics page (served at /dashboard)
   js/             auth.js, ws_client.js, http_client.js
 tests/
-  test_db.py, test_ws.py, test_http.py   unit tests (run: python -m pytest)
+  test_db.py, test_ws.py, test_http.py, test_encapsulation.py   unit tests (run: python -m pytest)
   load_test.py             performance tests (run: python tests/load_test.py localhost:8000)
 docs/
   contract.md, report.md, results_performance.md
