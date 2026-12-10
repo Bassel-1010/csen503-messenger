@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from server import connections, db
+from server import connections, db, metrics
 from server.auth import current_user
 from server.ws_handler import safe_send, to_wire
 
@@ -20,6 +20,7 @@ class Chat(BaseModel):
 
 @router.post("/send")
 async def send(msg: Chat, user: str = Depends(current_user)):
+    metrics.message_processed("http", len(msg.model_dump_json()))
     # Check the target first, so a bad one gives a clear error.
     if msg.is_group:
         to = int(msg.to)
@@ -51,5 +52,6 @@ async def send(msg: Chat, user: str = Depends(current_user)):
 
 @router.get("/poll")
 def poll(since: int = 0, user: str = Depends(current_user)):
+    metrics.http_poll_seen(user)
     rows = db.get_messages_since(user, since)
     return {"type": "history", "messages": [to_wire(r) for r in rows]}
