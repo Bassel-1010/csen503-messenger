@@ -3,3 +3,4 @@ uvicorn[standard]
 bcrypt
 websockets
 httpx
+pytest
