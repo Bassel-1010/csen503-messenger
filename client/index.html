@@ -39,7 +39,7 @@ p{margin:0;color:var(--soft)}
 </form>
 
 <div id="app" hidden>
-  <header><span id="dot"></span><b id="title">Pick a chat</b><button id="proto"></button><button id="add">New chat</button><button id="out">Log out</button></header>
+  <header><span id="dot"></span><b id="title">Pick a chat</b><button id="proto"></button><button id="add">New chat</button><button id="group">New group</button><button id="out">Log out</button></header>
   <nav id="chats"></nav>
   <div id="log"></div>
   <form id="composer"><input id="text" placeholder="Message" autocomplete="off"><button>Send</button></form>
@@ -49,7 +49,6 @@ p{margin:0;color:var(--soft)}
 // Messages are not saved on the phone, so ask for the full history on every page load.
 localStorage.removeItem("last_seen_id");
 </script>
-<script src="js/auth.js"></script>
 <script src="js/ws_client.js"></script>
 <script src="js/http_client.js"></script>
 <script>
@@ -94,6 +93,7 @@ function render() {
 }
 
 function onMessage(m) {
+  if (m.is_group && !chats.has("g:" + m.to)) loadGroups();
   const c = chat(m.is_group ? m.to : (m.from === me ? m.to : m.from), m.is_group);
   // After a reconnect, history includes my own messages that are already on screen.
   const local = m.from === me && c.messages.find(x => !x.server_id && x.text === m.text);
@@ -109,29 +109,32 @@ async function api(path, options) {
   return body;
 }
 
-async function start(username) {
-  me = username;
+async function start(session) {
+  me = session.username;
   $("login").hidden = true;
   $("app").hidden = false;
-  transport.connect(Auth.getToken(), {onMessage, onStatus: s => $("dot").className = s, onError: alert});
-  // These two endpoints are Person B's and may not exist yet.
-  const auth = {headers: Auth.authHeaders()};
+  transport.connect(session.token, {onMessage, onStatus: s => $("dot").className = s, onError: alert});
+  const auth = {headers: {Authorization: "Bearer " + session.token}};
   try { (await api("/users", auth)).forEach(u => { const n = u.username || u; if (n !== me) chat(n, false); }); } catch {}
-  try { (await api("/groups", auth)).forEach(g => chat(g.id, true, g.name)); } catch {}
+  await loadGroups();
   render();
 }
 
-// Login and registration are handled by Person B's auth.js.
-Auth.setOnLogin(start);
+async function loadGroups() {
+  try { (await api("/groups", {headers: Auth.authHeaders()})).forEach(g => chat(g.id, true, g.name)); } catch {}
+  render();
+}
 
 $("login").onsubmit = async e => {
   e.preventDefault();
-  $("error").textContent = "";
-  const user = $("name").value, pass = $("pass").value;
-  let result = {ok: true};
-  if (e.submitter.value === "register") result = await Auth.register(user, pass);
-  if (result.ok) result = await Auth.login(user, pass);
-  if (!result.ok) $("error").textContent = result.error;
+  const body = JSON.stringify({username: $("name").value.trim(), password: $("pass").value});
+  const options = {method: "POST", headers: {"Content-Type": "application/json"}, body};
+  try {
+    if (e.submitter.value === "register") await api("/register", options);
+    const session = await api("/login", options);
+    sessionStorage.setItem("session", JSON.stringify(session));  // one login per tab
+    start(session);
+  } catch (err) { $("error").textContent = err.message; }
 };
 
 $("add").onclick = () => {
@@ -144,7 +147,19 @@ $("add").onclick = () => {
   render();
 };
 
-$("out").onclick = () => { Auth.logout(); location.reload(); };
+$("group").onclick = async () => {
+  const name = (prompt("Group name") || "").trim();
+  if (!name) return;
+  const members = (prompt("Usernames to add, separated by commas") || "").split(",").map(x => x.trim()).filter(Boolean);
+  try {
+    const g = await api("/groups", {method: "POST", headers: {...Auth.authHeaders(), "Content-Type": "application/json"},
+                                    body: JSON.stringify({name, members})});
+    chat(g.id, true, g.name);
+    current = "g:" + g.id;
+    render();
+  } catch (e) { alert(e.message); }
+};
+$("out").onclick = () => { sessionStorage.clear(); location.reload(); };
 
 $("composer").onsubmit = e => {
   e.preventDefault();
@@ -156,7 +171,8 @@ $("composer").onsubmit = e => {
   render();
 };
 
-Auth.restore();
+const saved = sessionStorage.getItem("session");
+if (saved) start(JSON.parse(saved));
 </script>
 </body>
 </html>
