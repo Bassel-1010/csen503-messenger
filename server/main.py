@@ -14,6 +14,7 @@ db.init_db()                       # create tables on a fresh clone
 app = FastAPI()
 app.include_router(ws_handler.router)
 app.include_router(auth.router)    # /register and /login
+app.include_router(groups.router)   # /users and /groups
 app.include_router(http_api.router)  # /api/send and /api/poll
 app.mount("/js", StaticFiles(directory=CLIENT / "js"), name="js")
 
