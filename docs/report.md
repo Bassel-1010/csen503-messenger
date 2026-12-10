@@ -45,6 +45,20 @@ Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-381
     - Sending: messages wait in a `pending` list and are sent one at a time, in order; one leaves the list only on `200`. On a network error it stays and is retried before the next poll, so nothing is lost.
     - Polling: the next poll starts 1 s after the previous one *finishes*, so requests never overlap.
     - `since` moves to the largest server_id received, so a message is never fetched twice; after being offline, the next poll simply returns everything missed.
+
+*How the two protocols differ* (bytes measured with the chat page in Edge through a byte-counting relay: 30 s idle, then 20 messages of 10 characters; headers included):
+
+| | WebSocket | HTTP polling |
+|---|---|---|
+| Who starts delivery | server pushes as soon as the message is stored | phone asks every 1 s |
+| Connection | one TCP connection stays open; small frames (2-14 B header) | request + reply each time; full HTTP headers on every one |
+| Delay to recipient (4.1) | immediate (median 14 ms) | waits for the next poll (median 542 ms, up to 1 s) |
+| Bytes per message sent (send + confirmation) | ~120 B | ~1,100 B |
+| Traffic while idle | ~0.3 KB/min (ping every 3 s) | ~48 KB/min (60 empty polls) |
+| Dropped phone detected | no ping reply: socket closed in ~6 s | no poll for 5 s: counted as gone |
+| Missed messages after offline | `sync` with last_seen_id | next poll with `since` (same idea) |
+| Strength | fast and light | simplest; plain HTTP passes any firewall or proxy |
+
 - Each chat keeps its own message log in the page, so logs of different users and groups never mix.
 
 ## 3. Extra features
