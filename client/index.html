@@ -39,7 +39,7 @@ p{margin:0;color:var(--soft)}
 </form>
 
 <div id="app" hidden>
-  <header><span id="dot"></span><b id="title">Pick a chat</b><button id="add">New chat</button><button id="out">Log out</button></header>
+  <header><span id="dot"></span><b id="title">Pick a chat</b><button id="proto"></button><button id="add">New chat</button><button id="out">Log out</button></header>
   <nav id="chats"></nav>
   <div id="log"></div>
   <form id="composer"><input id="text" placeholder="Message" autocomplete="off"><button>Send</button></form>
@@ -50,10 +50,16 @@ p{margin:0;color:var(--soft)}
 localStorage.removeItem("last_seen_id");
 </script>
 <script src="js/ws_client.js"></script>
+<script src="js/http_client.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const chats = new Map();   // key ("u:bob" or "g:3") -> {name, to, isGroup, messages[]}
 let me, current;
+// The chosen protocol is kept per tab. Switching reloads the page, which closes the old connection.
+const useHttp = sessionStorage.getItem("protocol") === "http";
+const transport = useHttp ? HTTPClient : WSClient;
+$("proto").textContent = useHttp ? "HTTP" : "WebSocket";
+$("proto").onclick = () => { sessionStorage.setItem("protocol", useHttp ? "ws" : "http"); location.reload(); };
 
 function chat(to, isGroup, name) {
   const key = (isGroup ? "g:" : "u:") + to;
@@ -106,7 +112,7 @@ async function start(session) {
   me = session.username;
   $("login").hidden = true;
   $("app").hidden = false;
-  WSClient.connect(session.token, {onMessage, onStatus: s => $("dot").className = s});
+  transport.connect(session.token, {onMessage, onStatus: s => $("dot").className = s, onError: alert});
   // These two endpoints are Person B's and may not exist yet.
   const auth = {headers: {Authorization: "Bearer " + session.token}};
   try { (await api("/users", auth)).forEach(u => { const n = u.username || u; if (n !== me) chat(n, false); }); } catch {}
@@ -142,7 +148,7 @@ $("composer").onsubmit = e => {
   e.preventDefault();
   const c = chats.get(current), text = $("text").value.trim();
   if (!c || !text) return;
-  WSClient.sendChat(c.to, text, c.isGroup);
+  transport.sendChat(c.to, text, c.isGroup);
   c.messages.push({from: me, text});
   $("text").value = "";
   render();
