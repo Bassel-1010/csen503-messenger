@@ -9,7 +9,7 @@
 *{box-sizing:border-box}
 body{margin:0;height:100dvh;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,sans-serif}
 [hidden]{display:none!important}
-input,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid var(--line);min-width:0}
+input,textarea,button{font:inherit;padding:10px 12px;border-radius:8px;border:1px solid var(--line);min-width:0}
 button{background:var(--mine);border-color:var(--mine);color:#fff}
 header,form{display:flex;gap:8px;padding:10px;background:var(--panel);align-items:center}
 header b{flex:1}
@@ -25,6 +25,8 @@ nav button.active{background:var(--ink);color:#fff}
 .msg.mine{align-self:flex-end;background:var(--mine);color:#fff}
 .msg small{display:block;opacity:.7}
 form input{flex:1}
+#composer{align-items:flex-end}
+#text{flex:1;resize:none;max-height:8em}  /* grows with each new line, then scrolls */
 p{margin:0;color:var(--soft)}
 </style>
 </head>
@@ -42,7 +44,7 @@ p{margin:0;color:var(--soft)}
   <header><span id="dot"></span><b id="title">Pick a chat</b><button id="proto"></button><button id="add">New chat</button><button id="group">New group</button><button id="out">Log out</button></header>
   <nav id="chats"></nav>
   <div id="log"></div>
-  <form id="composer"><input id="text" placeholder="Message" autocomplete="off"><button>Send</button></form>
+  <form id="composer"><textarea id="text" rows="1" placeholder="Message" autocomplete="off"></textarea><button>Send</button></form>
 </div>
 
 <script>
@@ -164,13 +166,31 @@ $("out").onclick = () => { sessionStorage.clear(); location.reload(); };
 
 $("composer").onsubmit = e => {
   e.preventDefault();
-  const c = chats.get(current), text = $("text").value.trim();
-  if (!c || !text) return;
+  const c = chats.get(current), text = $("text").value;   // sent exactly as typed, never trimmed
+  if (!c || !text.trim()) return;                          // trim only to block an empty message
   transport.sendChat(c.to, text, c.isGroup);
   c.messages.push({from: me, text});
   $("text").value = "";
+  growBox();
   render();
 };
+
+// The box is a <textarea>, so a message can have several lines.
+// Keyboard: Enter sends, Shift+Enter adds a line. Phones have no Shift key, so there Enter adds
+// a line and the Send button sends.
+const isPhone = matchMedia("(pointer: coarse)").matches;
+$("text").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey && !isPhone && !e.isComposing) {
+    e.preventDefault();
+    $("composer").requestSubmit();
+  }
+});
+function growBox() {                   // fit the box to its lines (CSS max-height caps it)
+  const box = $("text");
+  box.style.height = "auto";
+  box.style.height = box.scrollHeight + "px";
+}
+$("text").addEventListener("input", growBox);
 
 const saved = sessionStorage.getItem("session");
 if (saved) start(JSON.parse(saved));

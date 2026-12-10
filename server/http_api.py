@@ -21,6 +21,7 @@ class Chat(BaseModel):
 @router.post("/send")
 async def send(msg: Chat, user: str = Depends(current_user)):
     metrics.message_processed("http", len(msg.model_dump_json()))
+    start = time.perf_counter()
     # Check the target first, so a bad one gives a clear error.
     if msg.is_group:
         to = int(msg.to)
@@ -47,6 +48,7 @@ async def send(msg: Chat, user: str = Depends(current_user)):
             if member != user and sock:
                 await safe_send(member, sock, out)
 
+    metrics.record_latency("http", time.perf_counter() - start)   # save + push (the ack is the reply)
     return {"type": "ack", "client_msg_id": msg.client_msg_id, "server_id": msg_id, "ts": now}
 
 

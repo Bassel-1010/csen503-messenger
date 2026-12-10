@@ -21,7 +21,9 @@ Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-381
 - A closed socket never crashes the server: `try/except WebSocketDisconnect` plus `finally` removes the user, and a reconnect is not removed by its old socket's cleanup.
 
 **Application**
-- Messages are JSON (encapsulation). Fields below:
+- Messages are JSON (encapsulation), so quotes, braces, Arabic and line breaks are escaped automatically and each message is exactly one JSON object.
+
+*Protocol 1: WebSocket* (`/ws?token=...`): one connection stays open and the **server pushes** each message immediately.
 
 | type | direction | main fields | purpose |
 |---|---|---|---|
@@ -31,14 +33,38 @@ Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-381
 | sync | client to server | last_seen_id | ask for missed messages |
 | history | server to client | messages | reply to sync |
 
-- WebSocket: one connection stays open and the **server pushes** messages immediately.
-- HTTP polling: the phone sends a new request every second (`GET /api/poll?since=N`) and **pulls** new messages; sending uses `POST /api/send`.
+*Protocol 2: HTTP polling* (`/api/...`): no open connection; the **phone pulls** with a new request every second. Every request carries the header `Authorization: Bearer <token>`.
+
+| request | sent by phone | reply (200) | meaning |
+|---|---|---|---|
+| `POST /api/send` | JSON body: client_msg_id, to, is_group, text | `ack`: client_msg_id, server_id, ts | store one message (same ack as WebSocket) |
+| `GET /api/poll?since=N` | N = highest server_id the phone already has | `history`: list of `message` objects | every message I sent or received with id > N, oldest first |
+
+- Error replies: `401` bad or missing token (phone returns to login), `403` not a member of that group, `404` no such user, `422` malformed request.
+- Rules on the phone (`http_client.js`):
+    - Sending: messages wait in a `pending` list and are sent one at a time, in order; one leaves the list only on `200`. On a network error it stays and is retried before the next poll, so nothing is lost.
+    - Polling: the next poll starts 1 s after the previous one *finishes*, so requests never overlap.
+    - `since` moves to the largest server_id received, so a message is never fetched twice; after being offline, the next poll simply returns everything missed.
+
+*How the two protocols differ* (bytes measured with the chat page in Edge through a byte-counting relay: 30 s idle, then 20 messages of 10 characters; headers included):
+
+| | WebSocket | HTTP polling |
+|---|---|---|
+| Who starts delivery | server pushes as soon as the message is stored | phone asks every 1 s |
+| Connection | one TCP connection stays open; small frames (2-14 B header) | request + reply each time; full HTTP headers on every one |
+| Delay to recipient (4.1) | immediate (median 14 ms) | waits for the next poll (median 542 ms, up to 1 s) |
+| Bytes per message sent (send + confirmation) | ~120 B | ~1,100 B |
+| Traffic while idle | ~0.3 KB/min (ping every 3 s) | ~48 KB/min (60 empty polls) |
+| Dropped phone detected | no ping reply: socket closed in ~6 s | no poll for 5 s: counted as gone |
+| Missed messages after offline | `sync` with last_seen_id | next poll with `since` (same idea) |
+| Strength | fast and light | simplest; plain HTTP passes any firewall or proxy |
+
 - Each chat keeps its own message log in the page, so logs of different users and groups never mix.
+- **Server metrics** (`/metrics` as JSON; `/dashboard` redraws it every second): active and closed connections per protocol (an HTTP user counts as active if it polled in the last 5 s), messages per second over the last 10 s with a 60 s chart, bytes received (size of each chat message) and bytes sent (everything the server sends on `/ws` and `/api`, counted by a middleware; headers excluded), and average server latency (receive until stored, acked and pushed) over the last 100 messages.
 
 ## 3. Extra features
 - **Accounts and saved history:** `/register` and `/login` with bcrypt-hashed passwords and a random token. History is stored in SQLite and also provides the offline sync.
 - **Group chat:** `POST /groups` creates a group. A group message is saved once, then sent to each online member; offline members get it through `sync` when they reconnect.
-- **Metrics dashboard:** `/dashboard` shows active connections, total messages, messages per second and per-protocol counts, updated every second.
 
 ## 4. Performance results
 Test method: `tests/load_test.py`, run on the laptop against its own address. Sender and receiver run on the same machine so one clock measures "send until the recipient has the message".
@@ -54,14 +80,21 @@ Test method: `tests/load_test.py`, run on the laptop against its own address. Se
 
 **4.2 Scalability (WebSocket, ack round trip)**
 
-| Clients | ack round trip avg (ms) | p95 (ms) | max (ms) | throughput (msg/s) |
-|---|---|---|---|---|
-| 1 | 28.1 | 51.1 | 51.1 | 12 |
-| 10 | 58.6 | 85.3 | 131.6 | 93 |
-| 50 | 939.3 | 2830.7 | 4868.2 | 50 |
-| 100 | 916.6 | 1253.3 | 1463.7 | 100 |
+- Method: `python tests/load_test.py <host> --only scale --runs 3`. 1, 10, 50 or 100 WebSocket clients connect at once; each sends 20 messages of 4 characters, 50 ms apart, and times send until its own `ack`. 3 runs per level (60 to 6000 samples). Clients and server on one laptop (i9-12900H, 16 GB), so this measures the server, not the Wi-Fi.
+- Round trip (send to ack) is timed on one clock, so no clock sync between devices is needed.
 
-- Latency stays low up to 10 clients, then jumps at 50 clients and fluctuates after that.
+| Clients | samples | avg (ms) | avg of each run (ms) | p95 (ms) | max (ms) | throughput (msg/s) |
+|---|---|---|---|---|---|---|
+| 1 | 60 | 7.7 | 7.3 to 8.1 | 11.2 | 12.0 | 16 |
+| 10 | 600 | 16.6 | 16.0 to 17.6 | 28.6 | 37.1 | 141 |
+| 50 | 3000 | 66.9 | 62.5 to 71.8 | 96.4 | 143.9 | 434 |
+| 100 | 6000 | 166.4 | 163.1 to 170.2 | 237.2 | 316.9 | 456 |
+
+<img src="results_scalability.png" alt="scalability chart" width="380">
+
+- Up to 10 clients every message is acked in under 40 ms: far below the 1 s a user would notice.
+- Throughput stops growing at about 450 msg/s (50 to 100 clients: +5 %), while the round trip grows 2.5 times. The server is saturated: one Python process handles every message in turn (database write and commit, then ack), so extra messages wait in a queue.
+- The 3 run averages differ by at most 15 %, so the trend is real, not noise. A 4-phone demo is far below the limit.
 
 **4.3 Group chat (extra feature)**
 
@@ -72,7 +105,7 @@ Test method: `tests/load_test.py`, run on the laptop against its own address. Se
 | 10 | 12.3 | 12.8 | 15.7 |
 
 - Group size only causes a small difference.
-![results chart](results_chart.png)
+<img src="results_chart.png" alt="results chart" width="520">
 
 ## 5. Limitations
 - No encryption (plain HTTP and WS); fine for a LAN demo, but a real system needs HTTPS and WSS.

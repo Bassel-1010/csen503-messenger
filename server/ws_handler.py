@@ -57,7 +57,9 @@ async def dispatch(user, ws, data):
     kind = data.get("type")
     if kind == "chat":
         metrics.message_processed("ws", len(json.dumps(data)))
+        start = time.perf_counter()
         await handle_chat(user, ws, data)
+        metrics.record_latency("ws", time.perf_counter() - start)   # save + ack + push
     elif kind == "sync":
         await handle_sync(user, ws, data)
     else:

@@ -9,12 +9,8 @@
 
 ## 2. Scalability: WebSocket clients all sending at once
 
-| Clients | ack round trip avg (ms) | p95 (ms) | max (ms) | throughput (msg/s) |
-|---|---|---|---|---|
-| 1 | 28.1 | 51.1 | 51.1 | 12 |
-| 10 | 58.6 | 85.3 | 131.6 | 93 |
-| 50 | 939.3 | 2830.7 | 4868.2 | 50 |
-| 100 | 916.6 | 1253.3 | 1463.7 | 100 |
+Re-measured with 3 runs per level: see `results_scalability.md` (report section 4.2).
+This single run gave inconsistent numbers (50 clients slower than 100), so it is no longer used.
 
 ## 3. Group chat: send until members have the message
 
