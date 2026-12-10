@@ -80,14 +80,21 @@ Test method: `tests/load_test.py`, run on the laptop against its own address. Se
 
 **4.2 Scalability (WebSocket, ack round trip)**
 
-| Clients | ack round trip avg (ms) | p95 (ms) | max (ms) | throughput (msg/s) |
-|---|---|---|---|---|
-| 1 | 28.1 | 51.1 | 51.1 | 12 |
-| 10 | 58.6 | 85.3 | 131.6 | 93 |
-| 50 | 939.3 | 2830.7 | 4868.2 | 50 |
-| 100 | 916.6 | 1253.3 | 1463.7 | 100 |
+- Method: `python tests/load_test.py <host> --only scale --runs 3`. 1, 10, 50 or 100 WebSocket clients connect at once; each sends 20 messages of 4 characters, 50 ms apart, and times send until its own `ack`. 3 runs per level (60 to 6000 samples). Clients and server on one laptop (i9-12900H, 16 GB), so this measures the server, not the Wi-Fi.
+- Round trip (send to ack) is timed on one clock, so no clock sync between devices is needed.
 
-- Latency stays low up to 10 clients, then jumps at 50 clients and fluctuates after that.
+| Clients | samples | avg (ms) | avg of each run (ms) | p95 (ms) | max (ms) | throughput (msg/s) |
+|---|---|---|---|---|---|---|
+| 1 | 60 | 7.7 | 7.3 to 8.1 | 11.2 | 12.0 | 16 |
+| 10 | 600 | 16.6 | 16.0 to 17.6 | 28.6 | 37.1 | 141 |
+| 50 | 3000 | 66.9 | 62.5 to 71.8 | 96.4 | 143.9 | 434 |
+| 100 | 6000 | 166.4 | 163.1 to 170.2 | 237.2 | 316.9 | 456 |
+
+<img src="results_scalability.png" alt="scalability chart" width="380">
+
+- Up to 10 clients every message is acked in under 40 ms: far below the 1 s a user would notice.
+- Throughput stops growing at about 450 msg/s (50 to 100 clients: +5 %), while the round trip grows 2.5 times. The server is saturated: one Python process handles every message in turn (database write and commit, then ack), so extra messages wait in a queue.
+- The 3 run averages differ by at most 15 %, so the trend is real, not noise. A 4-phone demo is far below the limit.
 
 **4.3 Group chat (extra feature)**
 

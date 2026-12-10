@@ -1,7 +1,9 @@
 # tests/load_test.py - performance evaluation (Person D)
 #
 # Run the server first, then:   python tests/load_test.py localhost:8000
-# (use the laptop's IP instead of localhost to include the Wi-Fi in the measurement)
+# Only the scalability experiment, repeated 3 times:   python tests/load_test.py localhost:8000 --only scale --runs 3
+# (run from another laptop on the same Wi-Fi, with the server's IP, to include the Wi-Fi in the measurement;
+#  on the server laptop itself even its own IP goes through loopback, so that measures the server alone)
 #
 # Three experiments:
 #   1. Latency, WebSocket vs HTTP polling (send -> recipient actually has the message)
@@ -143,6 +145,58 @@ async def scalability(host, tokens, clients, msgs):
     return out, len(out) / seconds
 
 
+CLIENT_LEVELS = (1, 10, 50, 100)
+
+
+async def scale_only(args):
+    """Scalability alone, repeated args.runs times per level; writes docs/results_scalability.md/.png."""
+    async with httpx.AsyncClient(base_url=f"http://{args.host}", timeout=30) as http:
+        print("Creating test users (first run takes a while: bcrypt is slow on purpose)...")
+        tokens = await get_tokens(http, max(CLIENT_LEVELS))
+    lines = [f"# Scalability results (server: {args.host})\n",
+             f"Each client sends {args.msgs} messages of 4 characters (\"load\"), 50 ms apart, and times "
+             f"send -> ack. {args.runs} run(s) per level; avg and p95 are the mean over the runs, max is the "
+             f"worst single message, 'avg range' is the lowest..highest run average.\n",
+             "| Clients | samples | ack round trip avg (ms) | avg range (ms) | p95 (ms) | max (ms) | throughput (msg/s) |",
+             "|---|---|---|---|---|---|---|"]
+    chart = []
+    for clients in CLIENT_LEVELS:
+        runs = []
+        for r in range(args.runs):
+            lat, rate = await scalability(args.host, tokens, clients, args.msgs)
+            runs.append((stats(lat), rate, len(lat)))
+            print(f"   {clients} clients, run {r + 1}: avg {runs[-1][0]['avg']:.1f} ms, {rate:.0f} msg/s")
+        avgs = [s["avg"] for s, _, _ in runs]
+        avg, p95 = statistics.mean(avgs), statistics.mean(s["p95"] for s, _, _ in runs)
+        worst, rate, samples = max(s["max"] for s, _, _ in runs), statistics.mean(r for _, r, _ in runs), \
+            sum(n for _, _, n in runs)
+        lines.append(f"| {clients} | {samples} | {avg:.1f} | {min(avgs):.1f}..{max(avgs):.1f} | {p95:.1f} "
+                     f"| {worst:.1f} | {rate:.0f} |")
+        chart.append((clients, avg, p95))
+    text = "\n".join(lines)
+    print("\n" + text)
+    with open("docs/results_scalability.md", "w") as f:
+        f.write(text + "\n")
+    print("Saved docs/results_scalability.md")
+    try:
+        import matplotlib
+        matplotlib.use("Agg")
+        import matplotlib.pyplot as plt
+        fig, ax = plt.subplots(figsize=(5, 2.4))
+        xs = [c for c, _, _ in chart]
+        ax.plot(xs, [a for _, a, _ in chart], marker="o", lw=2, color="#257de0", label="average")
+        ax.plot(xs, [p for _, _, p in chart], marker="o", lw=2, color="#f47230", label="p95")
+        ax.set_xlabel("simultaneous WebSocket clients"); ax.set_ylabel("ack round trip (ms)")
+        ax.set_xticks(xs); ax.grid(axis="y", color="#e7e7e7"); ax.legend(frameon=False)
+        for side in ("top", "right"):
+            ax.spines[side].set_visible(False)
+        fig.tight_layout()
+        fig.savefig("docs/results_scalability.png", dpi=200)
+        print("Saved docs/results_scalability.png")
+    except ImportError:
+        print("matplotlib not installed: skipping chart")
+
+
 # ---------- experiment 3: group chat ----------
 
 async def group_latency(host, http, tokens, size, n):
@@ -190,7 +244,13 @@ async def main():
     ap.add_argument("--n", type=int, default=100, help="messages per latency test")
     ap.add_argument("--msgs", type=int, default=20, help="messages per client in the scalability test")
     ap.add_argument("--out", default="docs/results_performance.md")
+    ap.add_argument("--only", choices=["all", "scale"], default="all",
+                    help="'scale' runs only the scalability experiment (own results file and chart)")
+    ap.add_argument("--runs", type=int, default=1, help="repeat the scalability experiment this many times")
     args = ap.parse_args()
+    if args.only == "scale":
+        await scale_only(args)
+        return
 
     report = [f"# Performance results (server: {args.host})\n"]
     async with httpx.AsyncClient(base_url=f"http://{args.host}", timeout=30) as http:
