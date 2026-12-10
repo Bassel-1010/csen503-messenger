@@ -30,6 +30,28 @@ The database file `chat.db` is created automatically on first start. Delete it t
 6. **Lost connection:** turn Wi-Fi off and on. Messages sent meanwhile are kept and sent again once reconnected, with no loss and no duplicates.
 7. **Dashboard:** on the laptop open `http://localhost:8000/dashboard` (raw numbers at `/metrics`).
 
+## Demo script (5 minutes, in the order the TA checks)
+
+Phones are A, B, C, D (one per member). Accounts already exist: everyone is logged in before the slot starts.
+
+**Before the slot (same laptop, phones and hotspot as on the day)**
+1. Every phone: screen auto-lock to 10 minutes. Laptop plugged in, sleep off.
+2. Laptop joins the hotspot, then `python -m server.main`. Find the IP with `ipconfig` (IPv4 Address).
+3. Laptop browser: `http://<laptop-ip>:8000/dashboard` (keep it visible to the TA). Each phone: `http://<laptop-ip>:8000`, log in.
+4. Dry run once: dashboard shows 4 active connections; one message A to B arrives.
+
+**During the slot**
+1. *Connect (0:00):* dashboard shows 4 active. A closes the tab and opens it again: count goes 4, 3, 4.
+2. *Simultaneous clients:* A stays silent, B sends to C. A laptop tab logs in as a new user while B and C chat. B and C press Send at the same moment: both arrive.
+3. *Bi-directional:* one message around the circle A to B to C to D to A, then a short B/C back-and-forth; D shows none of it.
+4. *Separate chat logs:* on A, switch between the chats with B and C; each shows only its own messages.
+5. *Encapsulation:* TA types the special-character message (Arabic, quotes, `{}`, `|`, `\`, `\n`, several lines with Shift+Enter, or Enter on a phone). It arrives exactly as typed. Then a few quick sends.
+6. *Offline sync, no loss, no duplicates:* B turns on airplane mode; A sends `1`, `2`, `3`; B turns it off without touching the app. `1 2 3` appear by themselves, no gaps, no repeats.
+7. *Closed socket:* C closes the tab during a chat. A and B keep chatting; the dashboard count drops by 1 within about 6 s.
+8. *Metrics:* point at the dashboard while sending: messages/second and the chart rise, then fall back.
+9. *Two protocols:* tap the *WebSocket* button on B to switch to *HTTP*; repeat a send, a receive and a short airplane-mode test. Explain: WebSocket pushes, HTTP polls every 1 s (report, section 2).
+10. *Extra features:* register a new user and try a wrong password; log that user in on a second device (full history); restart the server (Ctrl+C, then `python -m server.main`): no message lost. Group of A, B, C: send, put B in airplane mode, send again, bring B back (each message once); group messages never appear in one-to-one chats.
+
 ## Folder structure
 
 ```
