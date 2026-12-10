@@ -44,6 +44,7 @@ server/
   metrics.py      counters, /metrics, /dashboard
 client/
   index.html      the whole phone UI
+  dashboard.html  live server metrics page (served at /dashboard)
   js/             auth.js, ws_client.js, http_client.js
 tests/
   test_db.py, test_ws.py   unit tests (run: python -m pytest)

@@ -2,13 +2,16 @@
 import threading
 import time
 from collections import deque
+from pathlib import Path
 
 from fastapi import APIRouter
-from fastapi.responses import HTMLResponse
+from fastapi.responses import FileResponse
 
 from server import connections
 
 router = APIRouter()
+
+DASHBOARD_PAGE = Path(__file__).resolve().parent.parent / "client" / "dashboard.html"
 
 _start = time.time()
 _HTTP_ACTIVE_WINDOW = 5   # an HTTP user counts as "connected" if they polled in the last 5 s
@@ -141,40 +144,7 @@ async def metrics():
     }
 
 
-DASHBOARD = """<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Messenger dashboard</title>
-<style>
-body{font:18px system-ui,sans-serif;margin:24px;background:#eef3f6;color:#132b3a}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
-.card{background:#fff;border-radius:12px;padding:16px}
-.card b{display:block;font-size:34px}
-h2{margin:24px 0 8px}
-</style></head><body>
-<h1>Messenger dashboard</h1>
-<div class="grid" id="top"></div>
-<h2>Per protocol</h2>
-<div class="grid" id="proto"></div>
-<script>
-const topEl = document.getElementById("top"), protoEl = document.getElementById("proto");
-const card = (label, value) => `<div class="card">${label}<b>${value}</b></div>`;
-async function tick() {
-  try {
-    const m = await (await fetch("/metrics")).json();
-    topEl.innerHTML = card("Active connections", m.active_connections) + card("Total messages", m.total_messages)
-      + card("Messages / second", m.messages_per_second) + card("Uptime (s)", m.uptime_s)
-      + card("Bytes received", m.bytes_received) + card("Bytes sent", m.bytes_sent)
-      + card("Avg latency (ms)", m.avg_latency_ms) + card("Connections closed", m.connections_closed);
-    protoEl.innerHTML = Object.entries(m.per_protocol).map(([p, s]) =>
-      card(p === "ws" ? "WebSocket" : "HTTP polling",
-           s.active + " active · " + s.opened + " opened · " + s.closed + " closed · " + s.messages + " msgs · " + s.bytes + " B in · " + s.bytes_sent + " B out · "
-           + s.avg_latency_ms + " ms")).join("");
-  } catch (e) {}
-}
-tick(); setInterval(tick, 1000);
-</script></body></html>"""
-
-
-@router.get("/dashboard", response_class=HTMLResponse)
+@router.get("/dashboard")
 def dashboard():
-    return DASHBOARD
+    """The page itself lives in client/dashboard.html; this route only serves it."""
+    return FileResponse(DASHBOARD_PAGE)
