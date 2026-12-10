@@ -1,8 +1,9 @@
 # server/ws_handler.py - WebSocket endpoint and message handling
 import logging
 import time
+import json
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
-from server import connections
+from server import connections, metrics
 from server import db            # B's real database
 
 router = APIRouter()
@@ -38,6 +39,7 @@ async def ws_endpoint(websocket: WebSocket, token: str = ""):
         await websocket.close(code=4401)      # invalid token
         return
     connections.add(user, websocket)
+    metrics.connection_opened("ws")
     log.info("%s connected", user)
     try:
         while True:
@@ -49,11 +51,12 @@ async def ws_endpoint(websocket: WebSocket, token: str = ""):
         log.warning("error for %s: %s", user, e)
     finally:
         connections.remove(user, websocket)   # always runs, even after errors
-
+        metrics.connection_closed("ws")
 
 async def dispatch(user, ws, data):
     kind = data.get("type")
     if kind == "chat":
+        metrics.message_processed("ws", len(json.dumps(data)))
         await handle_chat(user, ws, data)
     elif kind == "sync":
         await handle_sync(user, ws, data)
