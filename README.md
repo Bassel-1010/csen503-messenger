@@ -11,7 +11,7 @@ so a WebSocket user and an HTTP user can chat with each other. Extra features: a
 3. Create a virtual environment: `python -m venv .venv`.
 4. Activate it: `.venv\Scripts\activate` (Mac/Linux: `source .venv/bin/activate`).
 5. Install dependencies: `pip install -r requirements.txt`.
-6. Start the server: `uvicorn server.main:app --host 0.0.0.0 --port 8000`.
+6. Start the server: `python -m server.main` (listens on `0.0.0.0:8000`; see the end of `server/main.py`).
 7. Find the laptop's IP: run `ipconfig` and read "IPv4 Address" (Mac/Linux: `ip a`).
 8. On each phone, connect to the same Wi-Fi and open `http://<laptop-ip>:8000`.
 9. If the phone cannot connect, allow Python through Windows Firewall (Private networks).
