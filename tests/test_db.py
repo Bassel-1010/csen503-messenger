@@ -13,11 +13,9 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-# Make `import db` / `import auth` work when tests live outside server/
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "server"))
-
-import auth  # noqa: E402
-import db    # noqa: E402
+# Import through the `server` package, the same way main.py does. Importing plain `db`
+# would load a second copy of the module, and the temp-database patch below would miss the real one.
+from server import auth, db
 
 
 @pytest.fixture(autouse=True)
