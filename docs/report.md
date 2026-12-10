@@ -1,11 +1,10 @@
 # CSEN 503 Messenger: design report
 
-Team: <names and IDs> | Demo: <date>
+Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-3819, Mahmoud Zaki: 61-35212 | Demo: 
 
 ## 1. Architecture
 - One laptop runs a FastAPI server (Python) and SQLite database. Phones open one HTML page in their browser, so no app is installed.
 - Two protocols carry the same JSON chat messages: **WebSocket** (`/ws`) and **HTTP polling** (`/api/send`, `/api/poll`). Both write to the same database, so users on different protocols can chat.
-- <Insert one simple diagram: phones -> Wi-Fi router -> laptop (server + database)>
 
 ## 2. Design decisions per layer
 **Link / Network**
@@ -46,34 +45,34 @@ Test method: `tests/load_test.py`, run on <laptop / Wi-Fi>. Sender and receiver 
 
 **4.1 Latency, WebSocket vs HTTP polling (<100> messages each)**
 
-| Protocol | avg (ms) | median (ms) | p95 (ms) |
-|---|---|---|---|
-| WebSocket | <> | <> | <> |
-| HTTP polling (1 s) | <> | <> | <> |
+| Protocol | avg (ms) | median (ms) | p95 (ms) | max (ms) |
+|---|---|---|---|---|
+| WebSocket | 111.8 | 14.1 | 894.2 | 2122.1 |
+| HTTP polling (1 s) | 631.8 | 542.4 | 1015.4 | 8180.5 |
 
-- <One sentence: HTTP waits for the next poll, so on average about half the polling interval is added.>
+- HTTP polling is slower because the phone waits up to 1 second for the next poll; WebSocket delivers immediately
 
 **4.2 Scalability (WebSocket, ack round trip)**
 
-| Clients | avg (ms) | p95 (ms) | throughput (msg/s) |
-|---|---|---|---|
-| 1 | <> | <> | <> |
-| 10 | <> | <> | <> |
-| 50 | <> | <> | <> |
-| 100 | <> | <> | <> |
+| Clients | ack round trip avg (ms) | p95 (ms) | max (ms) | throughput (msg/s) |
+|---|---|---|---|---|
+| 1 | 28.1 | 51.1 | 51.1 | 12 |
+| 10 | 58.6 | 85.3 | 131.6 | 93 |
+| 50 | 939.3 | 2830.7 | 4868.2 | 50 |
+| 100 | 916.6 | 1253.3 | 1463.7 | 100 |
 
-- <One sentence on how latency grows with the number of clients.>
+- Latency is directly proportional to number of clients
 
 **4.3 Group chat (extra feature)**
 
-| Members | avg per member (ms) | last member avg (ms) |
-|---|---|---|
-| 2 | <> | <> |
-| 5 | <> | <> |
-| 10 | <> | <> |
+| Group size | avg per member (ms) | last member avg (ms) | last member p95 (ms) |
+|---|---|---|---|
+| 2 | 10.5 | 10.5 | 13.7 |
+| 5 | 10.9 | 11.1 | 15.6 |
+| 10 | 12.3 | 12.8 | 15.7 |
 
-- <One sentence on whether group size matters.>
-- <Paste `docs/results_chart.png` here.>
+- Group size only causes a small difference.
+- ![results chart](results_chart.png)
 
 ## 5. Limitations
 - No encryption (plain HTTP and WS); fine for a LAN demo, but a real system needs HTTPS and WSS.
