@@ -1,6 +1,6 @@
 <!doctype html>
 <!-- client/dashboard.html - live server metrics, served at /dashboard (Person D).
-     Reads GET /metrics once per second and redraws the cards; no page reload needed. -->
+     Reads GET /metrics once per second and redraws the cards and the chart; no page reload needed. -->
 <html>
 <head>
   <meta charset="utf-8">
@@ -12,17 +12,38 @@
     .card { background: #fff; border-radius: 12px; padding: 16px; }
     .card b { display: block; font-size: 34px; }
     h2 { margin: 24px 0 8px; }
+    /* per-protocol cards: one small row per number instead of one long bold line */
+    .proto h3 { margin: 0 0 8px; font-size: 18px; }
+    .proto div { display: flex; justify-content: space-between; font-size: 16px; padding: 2px 0; }
+    .proto span { color: #666; }
+    /* chart */
+    .chart { position: relative; }
+    .chart canvas { width: 100%; height: 180px; display: block; }
+    .tip { position: absolute; top: 40px; padding: 4px 8px; background: #191919; color: #fff;
+           border-radius: 6px; font-size: 14px; pointer-events: none; display: none; white-space: nowrap; }
   </style>
 </head>
 <body>
   <h1>Messenger dashboard</h1>
   <div class="grid" id="top"></div>
+
+  <h2>Messages per second, last 60 s</h2>
+  <div class="card chart">
+    <canvas id="rate"></canvas>
+    <div class="tip" id="tip"></div>
+  </div>
+
   <h2>Per protocol</h2>
   <div class="grid" id="proto"></div>
 
   <script>
     const topEl = document.getElementById("top"), protoEl = document.getElementById("proto");
+    const canvas = document.getElementById("rate"), tip = document.getElementById("tip");
     const card = (label, value) => `<div class="card">${label}<b>${value}</b></div>`;
+    const row = (label, value) => `<div><span>${label}</span>${value}</div>`;
+
+    const HISTORY = 60;          // one point per second -> the last 60 s
+    const history = [];          // messages_per_second values, oldest first
 
     async function tick() {
       try {
@@ -32,11 +53,58 @@
           + card("Bytes received", m.bytes_received) + card("Bytes sent", m.bytes_sent)
           + card("Avg latency (ms)", m.avg_latency_ms) + card("Connections closed", m.connections_closed);
         protoEl.innerHTML = Object.entries(m.per_protocol).map(([p, s]) =>
-          card(p === "ws" ? "WebSocket" : "HTTP polling",
-               s.active + " active · " + s.opened + " opened · " + s.closed + " closed · " + s.messages + " msgs · "
-               + s.bytes + " B in · " + s.bytes_sent + " B out · " + s.avg_latency_ms + " ms")).join("");
+          `<div class="card proto"><h3>${p === "ws" ? "WebSocket" : "HTTP polling"}</h3>`
+          + row("Active", s.active) + row("Opened", s.opened) + row("Closed", s.closed)
+          + row("Messages", s.messages) + row("Bytes in", s.bytes) + row("Bytes out", s.bytes_sent)
+          + row("Avg latency", s.avg_latency_ms + " ms") + `</div>`).join("");
+        history.push(m.messages_per_second);
+        if (history.length > HISTORY) history.shift();    // drop the oldest point
+        draw();
       } catch (e) {}   // server restarting: keep the last numbers and try again next second
     }
+
+    // Line chart on a <canvas>: no chart library, so it also works on a hotspot without internet.
+    function draw() {
+      const dpr = window.devicePixelRatio || 1;            // sharp lines on phone screens
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      canvas.width = w * dpr; canvas.height = h * dpr;
+      const ctx = canvas.getContext("2d");
+      ctx.scale(dpr, dpr);
+      const left = 40, right = 50, top = 10, bottom = 22; // room for the axis labels
+      const max = Math.max(1, ...history);                 // y-axis top, at least 1 msg/s
+      const x = i => left + (w - left - right) * i / (HISTORY - 1);
+      const y = v => h - bottom - (h - top - bottom) * v / max;
+
+      ctx.font = "12px system-ui, sans-serif"; ctx.fillStyle = "#666"; ctx.lineWidth = 1;
+      for (const v of [0, max / 2, max]) {                 // 3 hairline gridlines with values
+        ctx.strokeStyle = v === 0 ? "#c2c2c2" : "#e7e7e7";
+        ctx.beginPath(); ctx.moveTo(left, y(v)); ctx.lineTo(w - right, y(v)); ctx.stroke();
+        ctx.fillText(+v.toFixed(1), 4, y(v) + 4);
+      }
+      ctx.fillText("60 s ago", left, h - 4);
+      ctx.fillText("now", w - right - 22, h - 4);
+      if (!history.length) return;
+
+      const start = HISTORY - history.length;              // new data fills in from the right
+      ctx.strokeStyle = "#257de0"; ctx.lineWidth = 2; ctx.lineJoin = ctx.lineCap = "round";
+      ctx.beginPath();
+      history.forEach((v, i) => i ? ctx.lineTo(x(start + i), y(v)) : ctx.moveTo(x(start + i), y(v)));
+      ctx.stroke();
+      const last = history[history.length - 1];            // current value at the line's end
+      ctx.fillStyle = "#191919";
+      ctx.fillText(last, w - right + 6, y(last) + 4);
+    }
+
+    // Hover: show the value under the pointer.
+    canvas.addEventListener("mousemove", e => {
+      const w = canvas.clientWidth, i = Math.round((e.offsetX - 40) / (w - 90) * (HISTORY - 1));
+      const v = history[i - (HISTORY - history.length)];
+      if (v === undefined) { tip.style.display = "none"; return; }
+      tip.textContent = `${HISTORY - 1 - i} s ago: ${v} msg/s`;
+      tip.style.left = Math.min(e.offsetX + 12, w - 120) + "px";
+      tip.style.display = "block";
+    });
+    canvas.addEventListener("mouseleave", () => tip.style.display = "none");
 
     tick();
     setInterval(tick, 1000);
