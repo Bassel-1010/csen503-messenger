@@ -1,6 +1,23 @@
 # server/main.py - app entry point (D will extend this)
+from pathlib import Path
+
 from fastapi import FastAPI
-from server import ws_handler
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+
+from server import auth, db, http_api, ws_handler
+
+CLIENT = Path(__file__).resolve().parent.parent / "client"
+
+db.init_db()                       # create tables on a fresh clone
 
 app = FastAPI()
 app.include_router(ws_handler.router)
+app.include_router(auth.router)    # /register and /login
+app.include_router(http_api.router)  # /api/send and /api/poll
+app.mount("/js", StaticFiles(directory=CLIENT / "js"), name="js")
+
+
+@app.get("/")
+def index():
+    return FileResponse(CLIENT / "index.html")
