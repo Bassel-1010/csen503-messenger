@@ -11,8 +11,8 @@ from typing import List
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-import db
-from auth import current_user
+from server import db
+from server.auth import current_user
 
 router = APIRouter()
 
