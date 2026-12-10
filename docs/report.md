@@ -60,11 +60,11 @@ Team: Abdelrahman Hossam: 64-7630, Bassel Waleed: 64-1885, Yousef Sherif: 64-381
 | Strength | fast and light | simplest; plain HTTP passes any firewall or proxy |
 
 - Each chat keeps its own message log in the page, so logs of different users and groups never mix.
+- **Server metrics** (`/metrics` as JSON; `/dashboard` redraws it every second): active and closed connections per protocol (an HTTP user counts as active if it polled in the last 5 s), messages per second over the last 10 s with a 60 s chart, bytes received (size of each chat message) and bytes sent (everything the server sends on `/ws` and `/api`, counted by a middleware; headers excluded), and average server latency (receive until stored, acked and pushed) over the last 100 messages.
 
 ## 3. Extra features
 - **Accounts and saved history:** `/register` and `/login` with bcrypt-hashed passwords and a random token. History is stored in SQLite and also provides the offline sync.
 - **Group chat:** `POST /groups` creates a group. A group message is saved once, then sent to each online member; offline members get it through `sync` when they reconnect.
-- **Metrics dashboard:** `/dashboard` shows active connections, total messages, messages per second and per-protocol counts, updated every second.
 
 ## 4. Performance results
 Test method: `tests/load_test.py`, run on the laptop against its own address. Sender and receiver run on the same machine so one clock measures "send until the recipient has the message".
@@ -105,7 +105,7 @@ Test method: `tests/load_test.py`, run on the laptop against its own address. Se
 | 10 | 12.3 | 12.8 | 15.7 |
 
 - Group size only causes a small difference.
-![results chart](results_chart.png)
+<img src="results_chart.png" alt="results chart" width="520">
 
 ## 5. Limitations
 - No encryption (plain HTTP and WS); fine for a LAN demo, but a real system needs HTTPS and WSS.
