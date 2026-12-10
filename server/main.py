@@ -17,6 +17,7 @@ app.include_router(auth.router)    # /register and /login
 app.include_router(groups.router)   # /users and /groups
 app.include_router(http_api.router)  # /api/send and /api/poll
 app.include_router(metrics.router)   # /metrics and /dashboard
+app.add_middleware(metrics.TrafficCounter)   # counts bytes sent on /ws and /api for /metrics
 app.mount("/js", StaticFiles(directory=CLIENT / "js"), name="js")
 
 

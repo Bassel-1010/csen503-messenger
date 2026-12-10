@@ -14,9 +14,10 @@ _HTTP_ACTIVE_WINDOW = 5   # an HTTP user counts as "connected" if they polled in
 _RATE_WINDOW = 10         # messages/second is measured over the last 10 s, so it reacts to bursts
 
 # One bucket per protocol. HTTP has no open connection, so "active" is derived from recent polls.
+# "bytes" = size of chat messages received; "bytes_sent" = everything the server sent on that protocol.
 _stats = {
-    "ws":   {"opened": 0, "messages": 0, "bytes": 0},
-    "http": {"opened": 0, "messages": 0, "bytes": 0},
+    "ws":   {"opened": 0, "messages": 0, "bytes": 0, "bytes_sent": 0},
+    "http": {"opened": 0, "messages": 0, "bytes": 0, "bytes_sent": 0},
 }
 _http_last_poll = {}      # username -> time of last poll
 _recent = deque()         # arrival time of each message in the last _RATE_WINDOW seconds, oldest first
@@ -26,6 +27,38 @@ def _drop_old(now):
     """Remove timestamps older than the window from the left (oldest) end."""
     while _recent and now - _recent[0] > _RATE_WINDOW:
         _recent.popleft()
+
+
+def _protocol_of(scope):
+    """Which chat protocol a request belongs to, or None for pages, JS files and /metrics."""
+    if scope["type"] == "websocket" and scope["path"] == "/ws":
+        return "ws"
+    if scope["type"] == "http" and scope["path"].startswith("/api/"):
+        return "http"
+    return None
+
+
+class TrafficCounter:
+    """ASGI middleware: sits between the app and the network and counts every byte the server sends
+    on /ws and /api/... (acks, pushed messages, sync/poll replies), without touching the handlers."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        protocol = _protocol_of(scope)
+        if protocol is None:
+            return await self.app(scope, receive, send)
+
+        async def counting_send(message):
+            if message["type"] == "websocket.send":            # one WebSocket frame
+                data = message.get("bytes") or (message.get("text") or "").encode()
+                _stats[protocol]["bytes_sent"] += len(data)
+            elif message["type"] == "http.response.body":      # (part of) an HTTP response body
+                _stats[protocol]["bytes_sent"] += len(message.get("body", b""))
+            await send(message)                                # then really send it
+
+        await self.app(scope, receive, counting_send)
 
 
 def connection_opened(protocol):
@@ -66,9 +99,11 @@ async def metrics():
         "messages_per_second": round(len(_recent) / window, 2),   # live: last 10 s only
         "uptime_s": round(uptime, 1),
         "bytes_received": _stats["ws"]["bytes"] + _stats["http"]["bytes"],
+        "bytes_sent": _stats["ws"]["bytes_sent"] + _stats["http"]["bytes_sent"],
         "per_protocol": {
-            "ws":   {"active": ws_active,   "messages": _stats["ws"]["messages"],   "bytes": _stats["ws"]["bytes"]},
-            "http": {"active": http_active, "messages": _stats["http"]["messages"], "bytes": _stats["http"]["bytes"]},
+            p: {"active": ws_active if p == "ws" else http_active, "messages": s["messages"],
+                "bytes": s["bytes"], "bytes_sent": s["bytes_sent"]}
+            for p, s in _stats.items()
         },
     }
 
@@ -95,10 +130,10 @@ async function tick() {
     const m = await (await fetch("/metrics")).json();
     topEl.innerHTML = card("Active connections", m.active_connections) + card("Total messages", m.total_messages)
       + card("Messages / second", m.messages_per_second) + card("Uptime (s)", m.uptime_s)
-      + card("Bytes received", m.bytes_received);
+      + card("Bytes received", m.bytes_received) + card("Bytes sent", m.bytes_sent);
     protoEl.innerHTML = Object.entries(m.per_protocol).map(([p, s]) =>
       card(p === "ws" ? "WebSocket" : "HTTP polling",
-           s.active + " active · " + s.messages + " msgs · " + s.bytes + " B")).join("");
+           s.active + " active · " + s.messages + " msgs · " + s.bytes + " B in · " + s.bytes_sent + " B out")).join("");
   } catch (e) {}
 }
 tick(); setInterval(tick, 1000);
